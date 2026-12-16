@@ -1,6 +1,6 @@
 # GPU runtime for the official Wan2.2 TI2V-5B inference code.
 # Build from the repository root: docker build -f selfhost/Dockerfile -t wan22-selfhost .
-FROM pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime
+FROM pytorch/pytorch:2.4.1-cuda12.1-cudnn9-devel
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -10,7 +10,7 @@ ENV PYTHONUNBUFFERED=1 \
     WAN_UPLOAD_DIR=/workspace/uploads
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git git-lfs ffmpeg build-essential && \
+    git git-lfs ffmpeg build-essential ninja-build && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace/Wan2.2
