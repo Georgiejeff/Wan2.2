@@ -13,7 +13,7 @@ import torch
 from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ROOT = Path(os.getenv("WAN_ROOT", "/workspace/Wan2.2")).resolve()
 CHECKPOINTS = Path(os.getenv("WAN_CHECKPOINT_DIR", "/workspace/models/Wan2.2-TI2V-5B")).resolve()
@@ -46,10 +46,10 @@ class TextRequest(BaseModel):
     size: str = Field(default="1280*704", pattern=r"^(1280\*704|704\*1280)$")
     frame_num: int = Field(default=121, ge=5, le=241)
 
+    @field_validator("frame_num")
     @classmethod
-    def model_validate(cls, obj: Any, **kwargs: Any):
-        value = super().model_validate(obj, **kwargs)
-        if value.frame_num % 4 != 1:
+    def validate_frame_num(cls, value: int) -> int:
+        if value % 4 != 1:
             raise ValueError("frame_num must be 4n+1 (5–241)")
         return value
 
