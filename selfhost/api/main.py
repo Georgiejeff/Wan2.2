@@ -22,6 +22,7 @@ UPLOADS = Path(os.getenv("WAN_UPLOAD_DIR", "/workspace/uploads")).resolve()
 PYTHON = os.getenv("WAN_PYTHON", "python")
 API_KEY = os.getenv("WAN_API_KEY", "")
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "20"))
+MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "*").split(",") if x.strip()]
 
 for directory in (OUTPUTS, UPLOADS):
@@ -92,9 +93,6 @@ def run_generation(job_id: str, prompt: str, size: str, frame_num: int, image_pa
     if image_path:
         command.extend(["--image", str(image_path)])
 
-    with jobs_lock:
-        jobs[job_id].update(status="running", progress="Wan2.2 inference started")
-
     try:
         if not (ROOT / "generate.py").is_file():
             raise RuntimeError(f"Wan source not found: {ROOT / 'generate.py'}")
@@ -103,8 +101,10 @@ def run_generation(job_id: str, prompt: str, size: str, frame_num: int, image_pa
         if not torch.cuda.is_available():
             raise RuntimeError("CUDA GPU is not available. Run this service on an NVIDIA GPU worker.")
 
-        # One TI2V-5B inference at a time per container to avoid GPU memory contention.
+        # Keep queued jobs queued until they actually acquire the single GPU slot.
         with generation_lock:
+            with jobs_lock:
+                jobs[job_id].update(status="running", progress="Wan2.2 inference started")
             result = subprocess.run(
                 command,
                 cwd=str(ROOT),
@@ -174,12 +174,21 @@ async def generate_image(
     suffix = Path(image.filename or "").suffix.lower()
     if suffix not in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}:
         raise HTTPException(status_code=415, detail="Upload a PNG, JPEG, WEBP, or BMP image.")
-    data = await image.read()
-    if not data or len(data) > MAX_UPLOAD_MB * 1024 * 1024:
-        raise HTTPException(status_code=413, detail=f"Image must be non-empty and no larger than {MAX_UPLOAD_MB} MB.")
+
+    # Read in bounded chunks so an oversized upload cannot consume unbounded RAM.
+    chunks: list[bytes] = []
+    total_bytes = 0
+    while chunk := await image.read(min(1024 * 1024, MAX_UPLOAD_BYTES - total_bytes + 1)):
+        total_bytes += len(chunk)
+        if total_bytes > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail=f"Image must be no larger than {MAX_UPLOAD_MB} MB.")
+        chunks.append(chunk)
+    if total_bytes == 0:
+        raise HTTPException(status_code=413, detail="Image upload must not be empty.")
+
     job_id = new_job(prompt, "image-to-video")
     image_path = UPLOADS / f"{job_id}{suffix}"
-    image_path.write_bytes(data)
+    image_path.write_bytes(b"".join(chunks))
     background_tasks.add_task(run_generation, job_id, prompt, size, frame_num, image_path)
     return {"job_id": job_id, "status": "queued"}
 
