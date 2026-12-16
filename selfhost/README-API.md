@@ -25,4 +25,6 @@ Multipart form upload:
 
 ## GET /v1/generations/{job_id}
 
-Returns queued/running/completed/failed status and, on success, an `output_url`. Failed jobs include a bounded error tail for debugging.
+Returns queued/running/completed/failed status and, on success, an authenticated `output_url` at `/v1/outputs/{filename}`. Failed jobs include a bounded error tail for debugging.
+
+All endpoints except `GET /health` require the `X-API-Key` header. The API refuses generation and output access when `WAN_API_KEY` is unset.
