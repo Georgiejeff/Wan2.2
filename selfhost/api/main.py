@@ -12,7 +12,7 @@ from typing import Any
 import torch
 from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 ROOT = Path(os.getenv("WAN_ROOT", "/workspace/Wan2.2")).resolve()
@@ -35,7 +35,6 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
-app.mount("/outputs", StaticFiles(directory=str(OUTPUTS)), name="outputs")
 
 jobs: dict[str, dict[str, Any]] = {}
 jobs_lock = threading.Lock()
@@ -47,9 +46,18 @@ class TextRequest(BaseModel):
     size: str = Field(default="1280*704", pattern=r"^(1280\*704|704\*1280)$")
     frame_num: int = Field(default=121, ge=5, le=241)
 
+    @classmethod
+    def model_validate(cls, obj: Any, **kwargs: Any):
+        value = super().model_validate(obj, **kwargs)
+        if value.frame_num % 4 != 1:
+            raise ValueError("frame_num must be 4n+1 (5–241)")
+        return value
+
 
 def authorize(x_api_key: str | None) -> None:
-    if API_KEY and not secrets.compare_digest(x_api_key or "", API_KEY):
+    if not API_KEY:
+        raise HTTPException(status_code=503, detail="WAN_API_KEY is not configured; API access is disabled.")
+    if not secrets.compare_digest(x_api_key or "", API_KEY):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
@@ -113,7 +121,7 @@ def run_generation(job_id: str, prompt: str, size: str, frame_num: int, image_pa
             jobs[job_id].update(
                 status="completed",
                 progress="Video generation completed",
-                output_url=f"/outputs/{output.name}",
+                output_url=f"/v1/outputs/{output.name}",
                 output_path=str(output),
             )
     except Exception as exc:
@@ -174,6 +182,17 @@ async def generate_image(
     image_path.write_bytes(data)
     background_tasks.add_task(run_generation, job_id, prompt, size, frame_num, image_path)
     return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/v1/outputs/{filename}")
+def get_output(filename: str, x_api_key: str | None = Header(default=None)) -> FileResponse:
+    authorize(x_api_key)
+    if Path(filename).name != filename or not filename.endswith(".mp4"):
+        raise HTTPException(status_code=400, detail="Invalid output filename.")
+    output = OUTPUTS / filename
+    if not output.is_file():
+        raise HTTPException(status_code=404, detail="Video output not found.")
+    return FileResponse(output, media_type="video/mp4", filename=filename)
 
 
 @app.get("/v1/generations/{job_id}")
