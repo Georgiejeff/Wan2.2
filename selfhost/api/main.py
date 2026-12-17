@@ -124,7 +124,6 @@ def run_generation(job_id: str, prompt: str, size: str, frame_num: int, image_pa
                 status="completed",
                 progress="Video generation completed",
                 output_url=f"/v1/outputs/{output.name}",
-                output_path=str(output),
             )
     except Exception as exc:
         with jobs_lock:
