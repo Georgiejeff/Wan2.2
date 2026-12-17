@@ -100,7 +100,12 @@ def register(data: Credentials):
     salt = secrets.token_hex(16)
     digest = password_hash(data.password, salt)
     admin_email = os.getenv("AITRILL_ADMIN_EMAIL", "").strip().lower()
-    role = "admin" if admin_email and email == admin_email else "user"
+    role = "user"
+    if admin_email and email == admin_email:
+        admin_password = os.getenv("AITRILL_ADMIN_PASSWORD", "")
+        if not admin_password or not hmac.compare_digest(data.password, admin_password):
+            raise HTTPException(403, "Administrator account must use the configured bootstrap password.")
+        role = "admin"
     try:
         with db() as conn:
             cur = conn.execute("INSERT INTO users(email,password_hash,salt,role,created_at) VALUES(?,?,?,?,?)",
