@@ -5,8 +5,8 @@ import secrets
 import subprocess
 import threading
 import uuid
-from io import BytesIO
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -164,7 +164,7 @@ async def generate_image(
     background_tasks: BackgroundTasks,
     prompt: str = Query(min_length=3, max_length=4000),
     image: UploadFile = File(...),
-    size: str = Query(default="1280*704", pattern=r"^(1280\\*704|704\\*1280)$"),
+    size: str = Query(default="1280*704", pattern=r"^(1280\*704|704\*1280)$"),
     frame_num: int = Query(default=121, ge=5, le=241),
     x_api_key: str | None = Header(default=None),
 ) -> dict[str, str]:
