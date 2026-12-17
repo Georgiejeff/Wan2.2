@@ -1,0 +1,8 @@
+gradio==5.49.1
+spaces
+transformers>=4.49.0
+accelerate>=1.2.0
+sentencepiece
+ftfy
+imageio[ffmpeg]
+git+https://github.com/huggingface/diffusers.git
