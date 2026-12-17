@@ -223,3 +223,8 @@ def get_generation(job_id: str, x_api_key: str | None = Header(default=None)) ->
         if not job:
             raise HTTPException(status_code=404, detail="Generation job not found.")
         return dict(job)
+
+
+# Serve the AITRILL web studio and authenticated user endpoints.
+from .webapp import router as aitrill_web_router
+app.include_router(aitrill_web_router)
