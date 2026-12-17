@@ -5,12 +5,14 @@ import secrets
 import subprocess
 import threading
 import uuid
+from io import BytesIO
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import torch
-from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, UploadFile
+from PIL import Image
+from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
@@ -160,20 +162,17 @@ def generate_text(
 @app.post("/v1/generations/image")
 async def generate_image(
     background_tasks: BackgroundTasks,
-    prompt: str,
+    prompt: str = Query(min_length=3, max_length=4000),
     image: UploadFile = File(...),
-    size: str = "1280*704",
-    frame_num: int = 121,
+    size: str = Query(default="1280*704", pattern=r"^(1280\\*704|704\\*1280)$"),
+    frame_num: int = Query(default=121, ge=5, le=241),
     x_api_key: str | None = Header(default=None),
 ) -> dict[str, str]:
     authorize(x_api_key)
     if not torch.cuda.is_available():
         raise HTTPException(status_code=503, detail="No CUDA GPU is available on this worker.")
-    if size not in {"1280*704", "704*1280"} or not 5 <= frame_num <= 241 or frame_num % 4 != 1:
-        raise HTTPException(status_code=422, detail="Use a supported size and a frame count of 4n+1 (5–241).")
-    suffix = Path(image.filename or "").suffix.lower()
-    if suffix not in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}:
-        raise HTTPException(status_code=415, detail="Upload a PNG, JPEG, WEBP, or BMP image.")
+    if frame_num % 4 != 1:
+        raise HTTPException(status_code=422, detail="frame_num must be 4n+1 (5–241).")
 
     # Read in bounded chunks so an oversized upload cannot consume unbounded RAM.
     chunks: list[bytes] = []
@@ -186,9 +185,22 @@ async def generate_image(
     if total_bytes == 0:
         raise HTTPException(status_code=413, detail="Image upload must not be empty.")
 
+    payload = b"".join(chunks)
+    try:
+        with Image.open(BytesIO(payload)) as uploaded_image:
+            image_format = (uploaded_image.format or "").upper()
+            uploaded_image.verify()
+    except Exception as exc:
+        raise HTTPException(status_code=415, detail="The uploaded file is not a valid supported image.") from exc
+
+    suffix_by_format = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp", "BMP": ".bmp"}
+    suffix = suffix_by_format.get(image_format)
+    if suffix is None:
+        raise HTTPException(status_code=415, detail="Upload a PNG, JPEG, WEBP, or BMP image.")
+
     job_id = new_job(prompt, "image-to-video")
     image_path = UPLOADS / f"{job_id}{suffix}"
-    image_path.write_bytes(b"".join(chunks))
+    image_path.write_bytes(payload)
     background_tasks.add_task(run_generation, job_id, prompt, size, frame_num, image_path)
     return {"job_id": job_id, "status": "queued"}
 
