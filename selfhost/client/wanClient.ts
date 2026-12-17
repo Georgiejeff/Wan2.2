@@ -54,6 +54,11 @@ export function createWanClient(options: WanClientOptions) {
     return payload as T;
   }
 
+  async function getGeneration(jobId: string) {
+    if (!/^[a-f0-9]{32}$/i.test(jobId)) throw new Error("Invalid generation job ID.");
+    return request<WanJob>(`/v1/generations/${jobId}`);
+  }
+
   return {
     createTextGeneration(input: { prompt: string; size?: WanSize; frame_num?: number }) {
       return request<WanGeneration>("/v1/generations/text", {
@@ -83,13 +88,10 @@ export function createWanClient(options: WanClientOptions) {
       });
     },
 
-    getGeneration(jobId: string) {
-      if (!/^[a-f0-9]{32}$/i.test(jobId)) throw new Error("Invalid generation job ID.");
-      return request<WanJob>(`/v1/generations/${jobId}`);
-    },
+    getGeneration,
 
     async downloadVideo(jobId: string) {
-      const job = await this.getGeneration(jobId);
+      const job = await getGeneration(jobId);
       if (job.status !== "completed" || !job.output_url) {
         throw new Error("This generation is not complete yet.");
       }
