@@ -76,7 +76,7 @@ Both generation endpoints return a `job_id`. Poll its status:
 curl http://YOUR_HOST:8000/v1/generations/JOB_ID -H "X-API-Key: change-this-secret"
 ```
 
-When complete, the response contains an `output_url`, served from `/outputs/`.
+When complete, the response contains an `output_url` under `/v1/outputs/`. Video downloads also require the `X-API-Key` header; browser clients should fetch the MP4 with that header and create a temporary object URL for playback/download.
 
 ## Important operational notes
 
