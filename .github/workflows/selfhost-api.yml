@@ -1,0 +1,46 @@
+name: Self-hosted API checks
+
+on:
+  push:
+    paths:
+      - "selfhost/**"
+      - ".github/workflows/selfhost-api.yml"
+  pull_request:
+    paths:
+      - "selfhost/**"
+      - ".github/workflows/selfhost-api.yml"
+
+jobs:
+  syntax-and-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile API source
+        run: python -m compileall -q selfhost/api
+      - name: Check API contract and safety guards
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          source = Path("selfhost/api/main.py").read_text(encoding="utf-8")
+          tree = ast.parse(source)
+          functions = {
+              node.name for node in ast.walk(tree)
+              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+          }
+          required = {
+              "authorize", "generate_text", "generate_image",
+              "get_generation", "get_output", "run_generation",
+          }
+          missing = required - functions
+          assert not missing, f"Missing API functions: {sorted(missing)}"
+          assert "secrets.compare_digest" in source
+          assert "MAX_UPLOAD_BYTES" in source
+          assert "Image.open(BytesIO(payload))" in source
+          assert 'frame_num % 4 != 1' in source
+          print("API syntax and safety contract checks passed.")
+          PY
