@@ -86,3 +86,23 @@ When complete, the response contains an `output_url` under `/v1/outputs/`. Video
 - The first request may take a long time because model loading and video inference are GPU-intensive.
 - The user's Intel UHD 620 is not a supported inference target for this model. Run inference on an NVIDIA GPU worker and call this API from the website.
 - This wrapper is an initial deployable integration, not a claim that a RunPod Pod has already been launched or that GPU inference has been tested.
+
+
+## AITRILL website
+
+The API container now also serves the responsive AITRILL web studio at `/`. It includes account registration/sign-in, text-to-video, image-to-video, generation status, per-account generation history, MP4 playback/download, and a basic administrator user list.
+
+Set these additional environment variables on the GPU worker:
+
+```env
+WAN_API_KEY=<long-random-api-secret>
+AITRILL_SESSION_SECRET=<different-long-random-session-secret>
+AITRILL_ADMIN_EMAIL=admin@example.com
+AITRILL_ADMIN_PASSWORD=<strong-bootstrap-password>
+```
+
+Use a unique random `AITRILL_SESSION_SECRET` (at least 32 random bytes). Register the configured administrator email using the bootstrap password; other registrations receive the regular user role. Serve the site over HTTPS because the session cookie is Secure. Keep the database path and output/model directories on persistent storage; the default SQLite database path is `/workspace/aitrill.sqlite3`.
+
+The website is served by the same FastAPI process and uses same-origin, HttpOnly session cookies. The Wan API key remains server-side. User accounts and job ownership are persisted in SQLite. The current in-memory inference job registry still means active job status can be lost on API restart; use a durable queue and database-backed job state before scaling to multiple workers.
+
+**Runtime requirement:** this is a real website wired to the Wan2.2 inference entry point, but it cannot render videos until the container is running on a compatible NVIDIA CUDA GPU with the official model checkpoint mounted. A website deployment without that worker will show a clear worker-unavailable message rather than fake a generated result.
